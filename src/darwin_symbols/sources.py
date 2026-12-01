@@ -79,6 +79,8 @@ def fetch_tickflow(client: Any | None = None) -> pd.DataFrame:
             else:
                 candidates = list(payload)
             raw_symbols.extend(str(item) for item in candidates)
+        # Universes may overlap; ask the provider for each symbol only once.
+        raw_symbols = list(dict.fromkeys(raw_symbols))
 
         if not raw_symbols:
             raise SymbolsSourceError("tickflow returned no symbols", universes=TICKFLOW_UNIVERSES)
@@ -140,6 +142,9 @@ def normalize_tickflow(frame: pd.DataFrame) -> pd.DataFrame:
     result = empty_symbols_frame()
     if rows:
         result = pd.DataFrame(rows)[list(SYMBOL_COLUMNS)].astype("string")
+        # The provider may echo one instrument across universes; the symbol is
+        # the primary key, so keep the first occurrence deterministically.
+        result = result.drop_duplicates(subset=["symbol"], keep="first")
     return result
 
 
