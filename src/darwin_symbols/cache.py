@@ -230,7 +230,7 @@ def refresh(
                 "as_of": _utc_now(),
                 "sources": sources,
                 "counts": {"rows": len(merged)},
-                "version": "0.1.0",
+                "version": "0.1.1",
             }
             _write_atomic(merged, manifest)
             return RefreshResult(merged, manifest, warnings)

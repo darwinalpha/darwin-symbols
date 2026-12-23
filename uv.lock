@@ -154,7 +154,7 @@ wheels = [
 
 [[package]]
 name = "darwin-symbols"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "ohlcvault", extra = ["pandas"] },
