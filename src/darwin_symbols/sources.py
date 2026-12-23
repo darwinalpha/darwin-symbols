@@ -159,6 +159,23 @@ def _default_ohlcvault_client() -> Any:
         raise SymbolsSourceError("ohlcvault connect failed", extra=str(exc)) from exc
 
 
+def _concat_provider_frames(frames: list[pd.DataFrame]) -> pd.DataFrame:
+    """Concatenate market frames with deterministic dtypes and no pandas warning.
+
+    Markets with no listings can return empty frames or all-NA columns (often
+    float64/object while a populated market carries datetime64/string values).
+    pandas 2.3 warns that concat will stop excluding such entries when inferring
+    result dtypes in pandas 3. Aligning columns and casting to a common object
+    dtype makes the result independent of which markets answered.
+    """
+    non_empty = [frame for frame in frames if not frame.empty]
+    if not non_empty:
+        return pd.DataFrame()
+    columns = list(dict.fromkeys(col for frame in non_empty for col in frame.columns))
+    aligned = [frame.reindex(columns=columns).astype("object") for frame in non_empty]
+    return pd.concat(aligned, ignore_index=True)
+
+
 def fetch_ohlcvault(
     client: Any | None = None,
     markets: tuple[str, ...] = ("cn", "us", "hk"),
@@ -183,7 +200,7 @@ def fetch_ohlcvault(
 
     if not frames:
         return pd.DataFrame()
-    return pd.concat(frames, ignore_index=True)
+    return _concat_provider_frames(frames)
 
 
 def normalize_ohlcvault(frame: pd.DataFrame) -> pd.DataFrame:
@@ -248,7 +265,9 @@ def fill_from_ohlcvault(base: pd.DataFrame, fill: pd.DataFrame) -> pd.DataFrame:
         for column in SYMBOL_COLUMNS:
             if column not in additions.columns:
                 additions[column] = pd.NA
-        result = pd.concat([result, additions[list(SYMBOL_COLUMNS)]], ignore_index=True)
+        # Same empty/all-NA dtype caveat as fetch_ohlcvault: additions may have
+        # all-NA columns for fields absent in the fill source.
+        result = _concat_provider_frames([result, additions[list(SYMBOL_COLUMNS)]])
 
     if "list_date" in fill.columns:
         date_map = dict(zip(fill["symbol"], fill["list_date"]))
