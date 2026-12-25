@@ -329,5 +329,11 @@ def classify_us_symbols(base: pd.DataFrame, nasdaq: pd.DataFrame) -> pd.DataFram
     us["list_date"] = us["symbol"].map(us_dates)
     us["source"] = "nasdaq"
 
-    merged = pd.concat([non_us, us[list(SYMBOL_COLUMNS)]], ignore_index=True)
+    # Real tickflow data has no US list_date, so the ``us`` frame carries
+    # all-NA columns while ``non_us`` does not. pandas warns when concatenating
+    # frames with all-NA entries (dtype inference changes in a future version).
+    # Align both sides to a common object dtype before concat, then cast back.
+    left = non_us[list(SYMBOL_COLUMNS)].astype("object")
+    right = us[list(SYMBOL_COLUMNS)].astype("object")
+    merged = pd.concat([left, right], ignore_index=True)
     return merged[list(SYMBOL_COLUMNS)].astype("string")

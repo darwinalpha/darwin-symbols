@@ -141,6 +141,31 @@ def test_classify_us_symbols_overrides_tickflow_and_keeps_other_regions():
     assert by_symbol.loc["00700.HK", "type"] == "stock"
 
 
+def test_classify_us_symbols_all_na_us_columns_no_future_warning():
+    """Real tickflow US rows have no list_date; concat must not emit a warning."""
+    import warnings
+
+    base = pd.DataFrame(
+        [
+            ["600000.SH", "cn", "SSE", "600000", "stock", "浦发银行", "CNY", "19991110", None, "tickflow"],
+            ["AAPL.US", "us", "US", "AAPL", "stock", "苹果", "USD", None, None, "tickflow"],
+        ],
+        columns=SYMBOL_COLUMNS,
+    ).astype("string")
+    nasdaq = pd.DataFrame(
+        [["AAPL.US", "us", "XNAS", "AAPL", "stock", "Apple Inc.", "USD", None, None, "nasdaq"]],
+        columns=SYMBOL_COLUMNS,
+    ).astype("string")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        result = classify_us_symbols(base, nasdaq)
+
+    assert len(result) == 2
+    assert result.loc[result["symbol"] == "AAPL.US", "source"].iloc[0] == "nasdaq"
+    assert result.loc[result["symbol"] == "600000.SH", "list_date"].iloc[0] == "19991110"
+
+
 def test_classify_us_symbols_rejects_empty_classification():
     base = pd.DataFrame(columns=SYMBOL_COLUMNS).astype("string")
     with pytest.raises(SymbolsSourceError, match="empty"):
