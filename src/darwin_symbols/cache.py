@@ -25,10 +25,10 @@ from .exceptions import (
 )
 from .schema import SYMBOL_COLUMNS, validate_symbols_frame
 from .sources import (
-    fetch_ohlcvault,
+    classify_us_symbols,
+    fetch_nasdaq_directory,
     fetch_tickflow,
-    fill_from_ohlcvault,
-    normalize_ohlcvault,
+    normalize_nasdaq,
     normalize_tickflow,
 )
 
@@ -183,15 +183,18 @@ def refresh(
     *,
     force: bool = False,
     tickflow_client: Any | None = None,
-    ohlcvault_client: Any | None = None,
-    skip_ohlcvault: bool = False,
+    nasdaq_fetcher: Any | None = None,
+    skip_nasdaq: bool = False,
 ) -> RefreshResult:
     """Refresh the cache, or degrade to the existing cache on failure.
 
-    Fetch and schema failures never touch cache files. If a cache exists it is
+    tickflow provides base rows; Nasdaq Trader Symbol Directory is the
+    authority for US ``stock`` / ``etf`` classification. Fetch and schema
+    failures never touch cache files — in particular, a Nasdaq outage must
+    never fall back to tickflow's incorrect US types. If a cache exists it is
     returned with warnings; otherwise ``SymbolsCacheError`` is raised.
     """
-    data_path, _, _, lock_path = cache_paths()
+    _, _, _, lock_path = cache_paths()
 
     with _FileLock(lock_path):
         # Double-check: another process may have refreshed while we waited.
@@ -207,17 +210,13 @@ def refresh(
             base = normalize_tickflow(raw_tickflow)
             sources = ["tickflow"]
 
-            if skip_ohlcvault:
-                warnings.append("ohlcvault fill skipped by caller")
+            if skip_nasdaq:
+                warnings.append("nasdaq classification skipped by caller")
             else:
-                try:
-                    raw_ov = fetch_ohlcvault(ohlcvault_client)
-                    if not raw_ov.empty:
-                        fill = normalize_ohlcvault(raw_ov)
-                        base = fill_from_ohlcvault(base, fill)
-                        sources.append("ohlcvault")
-                except SymbolsSourceError as exc:
-                    warnings.append(f"ohlcvault fill skipped: {exc}")
+                raw_nasdaq = fetch_nasdaq_directory(nasdaq_fetcher)
+                classified = normalize_nasdaq(raw_nasdaq)
+                base = classify_us_symbols(base, classified)
+                sources.append("nasdaq")
 
             static = build_static_frame()
             merged = pd.concat([base, static], ignore_index=True)
@@ -229,8 +228,14 @@ def refresh(
                 "schema_version": SCHEMA_VERSION,
                 "as_of": _utc_now(),
                 "sources": sources,
-                "counts": {"rows": len(merged)},
-                "version": "0.1.1",
+                "counts": {
+                    "rows": len(merged),
+                    "by_type": {
+                        str(kind): int(count)
+                        for kind, count in merged["type"].value_counts().items()
+                    },
+                },
+                "version": "0.1.3",
             }
             _write_atomic(merged, manifest)
             return RefreshResult(merged, manifest, warnings)

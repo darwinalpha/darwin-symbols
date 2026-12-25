@@ -55,7 +55,9 @@ darwin-symbols status          # 查看 as_of、来源、行数
 | `currency` | `CNY` / `USD` / `HKD` | `CNY` |
 | `list_date` | 仅供参考，可空 | `19991110` |
 | `delist_date` | 仅供参考，可空 | null |
-| `source` | `tickflow` / `ohlcvault` / `static` | `tickflow` |
+| `source` | `tickflow` / `nasdaq` / `static` | `tickflow` |
+
+**美股分类口径**：tickflow 把所有美股（含 ETF、warrant、unit、优先股）都标为 `stock`，因此美股 `type` 由 Nasdaq Trader Symbol Directory 的官方 `ETF` 列与 `Security Name` 校正：`ETF=Y` → `etf`，`ETF=N` 且非衍生品 → `stock`，其余（Test Issue、warrant/unit/preferred/right/depositary/notes/debenture）不纳入当前两类。美股行统一 `source=nasdaq`，`list_date` 若 tickflow 有值则沿用。
 
 `list_date` 与 `delist_date` 是尽力而为的参考值。`get_symbols()` **默认不按它们过滤**——静默过滤会引入幸存者偏差，由调用方显式决定。
 
@@ -88,8 +90,8 @@ darwin-symbols status          # 查看 as_of、来源、行数
 
 | 来源 | 角色 | 许可 / 条款 |
 | --- | --- | --- |
-| [tickflow](https://github.com/tickflow-org/tickflow) | 基础行：CN/US/HK 股票与 ETF（`CN_Equity_A`、`CN_ETF`、`HK_Equity`、`US_Equity`） | SDK 为 MIT，免费服务无需注册。**MIT 只覆盖 SDK 代码，不覆盖 API 返回的数据。** 数据权利归提供方所有。 |
-| [ohlcvault](https://pypi.org/project/ohlcvault/) | 行补齐（退市标的）与列补齐（`list_date` / `delist_date`） | 受其自身服务条款约束。 |
+| [tickflow](https://github.com/tickflow-org/tickflow) | 基础行：CN/US/HK 代码与 `list_date`；US 的 `type` 不作为分类依据 | SDK 为 MIT，免费服务无需注册。**MIT 只覆盖 SDK 代码，不覆盖 API 返回的数据。** 数据权利归提供方所有。 |
+| [Nasdaq Trader Symbol Directory](https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs) | 美股分类权威层：`nasdaqlisted.txt` + `otherlisted.txt`，按 `ETF` 与 `Security Name` 决定 `stock` / `etf` | 免费、匿名、每交易日更新，无 API key；站点声明偏个人/非商业用途，内部自用与本地缓存无问题，对外再分发需法务确认。 |
 | 项目自有常量 | 国内/国际指数、黄金现货 | 来自维护者自有配置的静态代码，不涉及第三方数据。 |
 
 本库是**技术客户端**，不是数据许可方。它不打包、不再分发提供方数据，也不对数据准确性、完整性或适用性作任何保证。使用者须自行审阅并遵守各提供方现行条款；条款可能变更，本文档将同步更新。若某提供方的条款禁止本文所述用法，请停止使用该来源。

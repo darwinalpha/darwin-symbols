@@ -19,8 +19,10 @@ def test_empty_frame_has_exact_schema():
 
 
 def test_valid_frame_passes():
-    frame = empty_symbols_frame()
-    frame.loc[0] = ["600000.SH", "cn", "SSE", "600000", "stock", "x", "CNY", None, None, "tickflow"]
+    frame = pd.DataFrame(
+        [["600000.SH", "cn", "SSE", "600000", "stock", "x", "CNY", None, None, "tickflow"]],
+        columns=SYMBOL_COLUMNS,
+    ).astype("string")
     validate_symbols_frame(frame)
 
 
@@ -31,24 +33,26 @@ def test_column_order_change_rejected():
 
 
 def test_unknown_type_rejected():
-    frame = empty_symbols_frame()
-    frame.loc[0] = ["600000.SH", "cn", "SSE", "600000", "bond", "x", "CNY", None, None, "tickflow"]
+    frame = pd.DataFrame(
+        [["600000.SH", "cn", "SSE", "600000", "bond", "x", "CNY", None, None, "tickflow"]],
+        columns=SYMBOL_COLUMNS,
+    ).astype("string")
     with pytest.raises(SymbolsSchemaError, match="unknown instrument type"):
         validate_symbols_frame(frame)
 
 
 def test_duplicate_symbol_rejected():
-    frame = empty_symbols_frame()
     row = ["600000.SH", "cn", "SSE", "600000", "stock", "x", "CNY", None, None, "tickflow"]
-    frame.loc[0] = row
-    frame.loc[1] = row
+    frame = pd.DataFrame([row, row], columns=SYMBOL_COLUMNS).astype("string")
     with pytest.raises(SymbolsSchemaError, match="duplicate symbol"):
         validate_symbols_frame(frame)
 
 
 def test_null_symbol_rejected():
-    frame = empty_symbols_frame()
-    frame.loc[0] = [None, "cn", "SSE", "600000", "stock", "x", "CNY", None, None, "tickflow"]
+    frame = pd.DataFrame(
+        [[None, "cn", "SSE", "600000", "stock", "x", "CNY", None, None, "tickflow"]],
+        columns=SYMBOL_COLUMNS,
+    ).astype("string")
     with pytest.raises(SymbolsSchemaError, match="nulls"):
         validate_symbols_frame(frame)
 

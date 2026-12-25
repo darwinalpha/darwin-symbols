@@ -57,7 +57,7 @@ One table `symbols`, one row per instrument. Columns:
 | `currency` | str \| null | no | `CNY` / `USD` / `HKD` |
 | `list_date` | str \| null | no | Reference only, `YYYYMMDD` when present |
 | `delist_date` | str \| null | no | Reference only, `YYYYMMDD` when present |
-| `source` | str | yes | `tickflow` / `ohlcvault` / `static` |
+| `source` | str | yes | `tickflow` / `nasdaq` / `static` |
 
 Notes on the schema:
 
@@ -145,11 +145,16 @@ row counts and cache path without refreshing.
    - `universes.get("CN_Equity_A")`, `CN_ETF`, `HK_Equity`, `US_Equity`
    - `instruments.batch(...)` for `name`, `type`, `exchange`, `region`,
      `currency`, and `listing_date` where available (A-share `ext`).
-4. Fill from ohlcvault:
-   - row fill: symbols present in ohlcvault but absent from tickflow
-     (primarily delisted instruments), marked `source=ohlcvault`
-   - column fill: `list_date` / `delist_date` for rows where tickflow left them null
-   - conflict rule: tickflow fields win; ohlcvault only fills blanks.
+4. Override US classification from the Nasdaq Trader Symbol Directory:
+   - download `nasdaqlisted.txt` and `otherlisted.txt` (pipe-delimited; skip
+     the trailing `File Creation Time` line; drop `Test Issue=Y`)
+   - `ETF=Y` -> `etf`; `ETF=N` without derivative / preferred / depositary
+     keywords in `Security Name` -> `stock`; exclude all other instruments
+   - replace the entire `region=us` subset with Nasdaq-classified rows:
+     Nasdaq supplies `type`, `name` and `exchange`, tickflow only contributes
+     `list_date`, and `source=nasdaq`
+   - missing columns or fewer than 1000 rows per file is a hard failure —
+     never fall back to tickflow's incorrect US `type` values
 5. Concatenate cached-independent static constants (`source=static`).
 6. **Validate before any write.** Verify exact column set/order/dtypes, type
    enum, and `symbol` uniqueness. Upstream schema drift (missing, renamed, or
@@ -170,7 +175,7 @@ row counts and cache path without refreshing.
 | **Upstream schema drift** (columns missing/renamed/retyped) | **No cache write; `RuntimeWarning` naming the unexpected columns; stale cache served unchanged** |
 | Refresh fails, no cache | Raise `SymbolsCacheError` with the underlying cause |
 | Lock timeout | Raise `SymbolsLockError`; do not serve partially written data |
-| Single provider fails | If the other provider yields a valid-enough table, log a warning and continue; record partial `sources` in manifest |
+| Single provider fails | Either tickflow or Nasdaq failure writes nothing and serves the stale cache with a warning; a Nasdaq outage must never degrade to tickflow's wrong US types |
 
 **Atomicity invariant:** a refresh either replaces `symbols.parquet` and
 `manifest.json` together, or touches neither. Failure never produces a partial
@@ -197,22 +202,26 @@ environment variable, keeping the public surface small.
   `ext.listing_date`.
 - Limitation: US/HK `ext` has no listing date; no provider has `delist_date`.
 
-### ohlcvault (fill)
+### Nasdaq Trader Symbol Directory (US classification authority)
 
-Verified live (2026-11-29, local SDK 0.3.1, no key): `ov.connect().symbols(market, type="stock")` returns `s / api / code / exchange / name / type / board / ipo / out / status`.
+- Two pipe-delimited files: `nasdaqlisted.txt`
+  (`Symbol|Security Name|Market Category|Test Issue|...|ETF|NextShares`) and
+  `otherlisted.txt` (`ACT Symbol|Security Name|Exchange|...|ETF|...|Test Issue|NASDAQ Symbol`);
+  the trailing `File Creation Time: ...` line is skipped.
+- Free, anonymous, no API key, updated every trading day; upstream of the
+  tickflow / ohlcvault / Eastmoney US code lists.
+- `ETF=Y` -> `etf`; `ETF=N` whose `Security Name` does not match the word-boundary
+  regex for `warrant(s)/unit(s)/preferred/right(s)/depositary/note(s)/debenture(s)/when issued`
+  -> `stock`; test issues and derivatives are excluded from these two classes.
+- Exchange mapping: `nasdaqlisted` -> `XNAS`; `otherlisted` `N/P/A/Z` ->
+  `XNYS/ARCX/XASE/BATS`, unknown codes kept verbatim.
+- Fewer than 1000 rows per file raises `SymbolsSourceError` and leaves the
+  existing cache untouched.
 
-- **`api` is the provider-native code in `600000.SH` form** and is used directly
-  as `symbol`; `s` is an internal key (`sh.600000`) and is ignored.
-- `ipo` / `out` are `YYYYMMDD` listing/delisting dates. All 5566 CN rows have
-  `ipo` and 342 have `out`; US and HK have null `ipo`/`out` (upstream does not
-  provide them), consistent with the "reference only, null when absent" rule.
-- `status` is `listed` / `delisted`; delisting is determined by a non-null `out`.
-- ohlcvault needs no key in practice; the fill remains skippable so a single-source
-  degradation path is always available.
-
-End-to-end measured output: tickflow 22590 rows (20877 stock + 1713 etf) +
-ohlcvault row fill + 32 static rows = **24378 rows**; 7597 non-null `list_date`,
-342 non-null `delist_date`.
+Measured (2026-12-25): 11,495 US rows (`stock` 5,610 / `etf` 5,885); merged
+with tickflow base rows and 32 static constants -> 21,709 rows (`stock` 14,055 /
+`etf` 7,622 / `index` 28 / `commodity` 4). `SPY.US`/`QQQ.US`/`AAA.US` are `etf`,
+`AAPL.US` is `stock`.
 
 ### Legal separation
 
@@ -250,7 +259,7 @@ Fast, offline, independent tests are mandatory.
 | Schema | Column names/order/dtypes; `symbol` uniqueness; type enum; static rows present |
 | Filtering | Each filter and conjunction; empty result; copy semantics (mutation does not affect cache) |
 | Cache hit | No network when fresh; `as_of` respected |
-| Cache miss / stale | Download invoked; merge order (tickflow wins over ohlcvault); static rows survive refresh |
+| Cache miss / stale | Download invoked; Nasdaq overrides US classification; static rows survive refresh |
 | Locking | Double-check prevents duplicate download; lock timeout raises |
 | Degradation | Stale fallback with warning; no-cache raises; single-provider failure records partial sources |
 | Schema drift | Missing/renamed/retyped upstream columns → `RuntimeWarning`, cache bytes unchanged, `as_of` unchanged |
@@ -277,9 +286,9 @@ Live-source tests are opt-in, marked `live`, and excluded from the default run.
 
 ## 9. Implementation sequence
 
-1. Verify ohlcvault `symbols` fields in an isolated venv (the only open unknown).
+1. Verify Nasdaq Symbol Directory fields and exchange codes (completed 2026-12-25).
 2. `pyproject.toml` + package skeleton (`uv_build`, src layout, `platformdirs`,
-   `pandas`, `pyarrow`, `tickflow`, `ohlcvault`).
+   `pandas`, `pyarrow`, `tickflow`).
 3. Static constants module + tests.
 4. Schema + normalization/merge module + tests.
 5. Cache module (lock, TTL, atomic write, degradation) + tests.

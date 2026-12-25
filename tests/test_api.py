@@ -15,7 +15,7 @@ from darwin_symbols import (
 from darwin_symbols.cli import main as cli_main
 from darwin_symbols.schema import SYMBOL_COLUMNS
 
-from conftest import FakeTickFlow
+from conftest import FakeNasdaqFetcher, FakeTickFlow
 
 TICKFLOW_FRAME = pd.DataFrame(
     [
@@ -32,7 +32,10 @@ TICKFLOW_FRAME = pd.DataFrame(
 
 
 def _seed_cache():
-    get_symbols(_tickflow_client=FakeTickFlow(TICKFLOW_FRAME), _skip_ohlcvault=True)
+    get_symbols(
+        _tickflow_client=FakeTickFlow(TICKFLOW_FRAME),
+        _nasdaq_fetcher=FakeNasdaqFetcher(),
+    )
 
 
 def test_get_symbols_filters_are_conjunctive():
@@ -69,13 +72,18 @@ def test_snapshot_info_no_refresh():
     info = snapshot_info()
     assert "as_of" in info
     assert "tickflow" in info["sources"]
+    assert "nasdaq" in info["sources"]
     assert info["counts"]["rows"] > 0
     assert "cache_path" in info
 
 
 def test_update_force():
     _seed_cache()
-    manifest = update(force=True, tickflow_client=FakeTickFlow(TICKFLOW_FRAME), skip_ohlcvault=True)
+    manifest = update(
+        force=True,
+        tickflow_client=FakeTickFlow(TICKFLOW_FRAME),
+        nasdaq_fetcher=FakeNasdaqFetcher(),
+    )
     assert "as_of" in manifest
 
 

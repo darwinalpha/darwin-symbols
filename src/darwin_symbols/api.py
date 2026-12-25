@@ -60,8 +60,8 @@ def get_symbols(
     symbol: str | None = None,
     *,
     _tickflow_client: Any | None = None,
-    _ohlcvault_client: Any | None = None,
-    _skip_ohlcvault: bool = False,
+    _nasdaq_fetcher: Any | None = None,
+    _skip_nasdaq: bool = False,
 ) -> pd.DataFrame:
     """Return symbols matching filters, refreshing cache when missing or stale.
 
@@ -71,10 +71,10 @@ def get_symbols(
     kwargs: dict[str, Any] = {}
     if _tickflow_client is not None:
         kwargs["tickflow_client"] = _tickflow_client
-    if _ohlcvault_client is not None:
-        kwargs["ohlcvault_client"] = _ohlcvault_client
-    if _skip_ohlcvault:
-        kwargs["skip_ohlcvault"] = True
+    if _nasdaq_fetcher is not None:
+        kwargs["nasdaq_fetcher"] = _nasdaq_fetcher
+    if _skip_nasdaq:
+        kwargs["skip_nasdaq"] = True
 
     result = _ensure_data(**kwargs)
     if result is None:

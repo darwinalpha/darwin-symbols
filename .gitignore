@@ -224,3 +224,4 @@ __marimo__/
 
 # develop
 .workbuddy
+.pytest-basetemp/

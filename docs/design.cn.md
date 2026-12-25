@@ -49,7 +49,7 @@
 | `currency` | str \| null | 否 | `CNY` / `USD` / `HKD` |
 | `list_date` | str \| null | 否 | 仅供参考，有值时为 `YYYYMMDD` |
 | `delist_date` | str \| null | 否 | 仅供参考，有值时为 `YYYYMMDD` |
-| `source` | str | 是 | `tickflow` / `ohlcvault` / `static` |
+| `source` | str | 是 | `tickflow` / `nasdaq` / `static` |
 
 schema 说明：
 
@@ -121,10 +121,11 @@ schema 说明：
 3. 从 tickflow 下载基础行：
    - `universes.get("CN_Equity_A")`、`CN_ETF`、`HK_Equity`、`US_Equity`
    - `instruments.batch(...)` 补 `name`、`type`、`exchange`、`region`、`currency`，以及可用时的 `listing_date`（A 股 `ext`）
-4. 从 ohlcvault 补齐：
-   - 行补齐：ohlcvault 有而 tickflow 无的代码（主要是退市标的），标记 `source=ohlcvault`
-   - 列补齐：tickflow 中 `list_date` / `delist_date` 为空的行
-   - 冲突规则：tickflow 字段优先，ohlcvault 只填空缺
+4. 从 Nasdaq Trader Symbol Directory 校正美股分类：
+   - 下载 `nasdaqlisted.txt` 与 `otherlisted.txt`（管道分隔，跳过来尾 `File Creation Time` 行，剔除 `Test Issue=Y`）
+   - `ETF=Y` → `etf`；`ETF=N` 且 `Security Name` 不含衍生品/优先股/存托凭证关键词 → `stock`；其余不纳入当前两类
+   - 用 Nasdaq 分类结果整体替换 base 中的 `region=us` 行；`type`/`name`/`exchange` 以 Nasdaq 为准，仅沿用 tickflow 的 `list_date`，`source=nasdaq`
+   - 目录缺失列或行数异常（<1000/文件）视为硬失败，**绝不回退到 tickflow 的错误美股分类**
 5. 并入与缓存无关的静态常量（`source=static`）。
 6. **写入前先校验**：核对列名/顺序/类型、type 枚举、`symbol` 唯一性。上游结构变化（列缺失、改名、类型改变）视为硬失败——绝不强行兼容或放行未知结构。
 7. 仅当校验通过后：写 `symbols.parquet.tmp`，原子重命名为 `symbols.parquet`，最后写带新 `as_of` 的 `manifest.json`。**校验失败或拉取失败时不触碰任何文件**——尤其 manifest 的 `as_of` 不得在数据未写入时推进，否则缓存会"看起来新、实际旧"。
@@ -138,7 +139,7 @@ schema 说明：
 | **上游结构变化**（列缺失/改名/类型改变） | **不写缓存；`RuntimeWarning` 指明异常列；旧缓存原样返回** |
 | 刷新失败且无缓存 | 抛出 `SymbolsCacheError`，携带原始异常 |
 | 锁超时 | 抛出 `SymbolsLockError`，不返回半成品数据 |
-| 单个源失败 | 若另一源已给出足够完整的表，记录告警并继续；manifest 如实记录部分 `sources` |
+| 单个源失败 | tickflow 或 Nasdaq 任一失败均不写缓存、返回旧缓存并告警（Nasdaq 失败不能降级为 tickflow 的错误美股分类） |
 
 **原子性不变式：** 刷新要么同时替换 `symbols.parquet` 与 `manifest.json`，要么两者都不碰。失败绝不产生半成品或"看起来更新过"的缓存。部分刷新优于整体失败，但 manifest 必须如实记录贡献来源，便于调用方判断可用性。
 
@@ -157,16 +158,15 @@ schema 说明：
 - 提供 `code`、`exchange`、`region`、`name`、`type`，以及 A 股 `ext.listing_date`。
 - 限制：美股/港股 `ext` 无上市日期；所有源均无 `delist_date`。
 
-### ohlcvault（补齐）
+### Nasdaq Trader Symbol Directory（美股分类权威）
 
-实测（2026-11-29，本地 SDK 0.3.1，无需 key）：`ov.connect().symbols(market, type="stock")` 返回 `s / api / code / exchange / name / type / board / ipo / out / status`。
+- 两个管道分隔文件：`nasdaqlisted.txt`（`Symbol|Security Name|Market Category|Test Issue|...|ETF|NextShares`）与 `otherlisted.txt`（`ACT Symbol|Security Name|Exchange|...|ETF|...|Test Issue|NASDAQ Symbol`），末行 `File Creation Time: ...` 跳过。
+- 免费、匿名、无需 key、每交易日更新；是 tickflow / ohlcvault / 东财美股代码的上游一手来源。
+- `ETF=Y` → `etf`；`ETF=N` 且 `Security Name` 单词边界正则不命中 `warrant(s)/unit(s)/preferred/right(s)/depositary/note(s)/debenture(s)/when issued` → `stock`；`Test Issue=Y` 及衍生品排除在当前两类之外。
+- 交易所映射：`nasdaqlisted` → `XNAS`；`otherlisted` 的 `N/P/A/Z` → `XNYS/ARCX/XASE/BATS`，未知码原样保留。
+- 每个文件 <1000 行视为截断，抛 `SymbolsSourceError` 并保持旧缓存。
 
-- **`api` 列即 `600000.SH` 格式的原生代码**，直接作为 `symbol`；`s` 是内部键（`sh.600000`），不用。
-- `ipo` / `out` 是 `YYYYMMDD` 上市/退市日期。A 股 5566 行全部有 `ipo`，其中 342 行有 `out`；美股与港股的 `ipo`/`out` 全为 null（上游不提供），符合"仅供参考、无值则 null"口径。
-- `status` 为 `listed` / `delisted`；退市判断由 `out` 是否非空决定。
-- 移除 ohlcvault 需要 key 的假设——实测 `connect()` 无凭据即可用；补齐仍设计为可跳过，以便单源降级。
-
-端到端实测产量：tickflow 22590 行（20877 stock + 1713 etf）+ ohlcvault 行补齐 + 静态 32 行 = **24378 行**；`list_date` 非空 7597、`delist_date` 非空 342。
+实测（2026-12-25）：美股 11,495 行（`stock` 5,610 / `etf` 5,885）；与 tickflow 基础行及 32 条静态常量合并后共 21,709 行（`stock` 14,055 / `etf` 7,622 / `index` 28 / `commodity` 4）。`SPY.US`/`QQQ.US`/`AAA.US` 均为 `etf`，`AAPL.US` 为 `stock`。
 
 ### 法律边界
 
@@ -199,7 +199,7 @@ CLI：`darwin-symbols status`、`darwin-symbols update [--force]`。
 | schema | 列名/顺序/类型；`symbol` 唯一；type 枚举；静态行存在 |
 | 过滤 | 各过滤条件及组合；空结果；副本语义（修改不影响缓存） |
 | 缓存命中 | 新鲜时零网络；`as_of` 生效 |
-| 缺失/过期 | 触发下载；合并顺序（tickflow 覆盖 ohlcvault）；刷新后静态行仍在 |
+| 缺失/过期 | 触发下载；Nasdaq 覆盖美股分类；刷新后静态行仍在 |
 | 加锁 | 二次检查避免重复下载；锁超时抛错 |
 | 降级 | 旧缓存回退并告警；无缓存抛错；单源失败记录部分来源 |
 | 结构变化 | 上游列缺失/改名/类型改变 → `RuntimeWarning`，缓存文件与 `as_of` 均不变 |
@@ -222,8 +222,8 @@ CLI：`darwin-symbols status`、`darwin-symbols update [--force]`。
 
 ## 9. 实施顺序
 
-1. 在隔离 venv 中确认 ohlcvault `symbols` 字段（唯一未决项）。
-2. `pyproject.toml` + 包骨架（`uv_build`、src layout、`platformdirs`、`pandas`、`pyarrow`、`tickflow`、`ohlcvault`）。
+1. 确认 Nasdaq Symbol Directory 字段与交易所码（2026-12-25 完成）。
+2. `pyproject.toml` + 包骨架（`uv_build`、src layout、`platformdirs`、`pandas`、`pyarrow`、`tickflow`）。
 3. 静态常量模块 + 测试。
 4. schema + 归一化/合并模块 + 测试。
 5. 缓存模块（锁、TTL、原子写、降级）+ 测试。

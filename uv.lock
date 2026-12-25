@@ -154,10 +154,9 @@ wheels = [
 
 [[package]]
 name = "darwin-symbols"
-version = "0.1.1"
+version = "0.1.3"
 source = { editable = "." }
 dependencies = [
-    { name = "ohlcvault", extra = ["pandas"] },
     { name = "pandas" },
     { name = "platformdirs" },
     { name = "pyarrow" },
@@ -172,7 +171,6 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ohlcvault", extras = ["pandas"], specifier = ">=0.3" },
     { name = "pandas", specifier = ">=2.0" },
     { name = "platformdirs", specifier = ">=4" },
     { name = "pyarrow", specifier = ">=14" },
@@ -308,20 +306,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/99/3a/ab02c902cb380d0b950eccda4f0b67ac4f66ba490c98756d38adc4b3ccb5/numpy-2.5.5-cp315-cp315t-win32.whl", hash = "sha256:b5d08742de581c9eb61102768ccca125a2982913de399611b56981a07278de74", size = 6344124, upload-time = "2026-11-15T21:32:22.058Z" },
     { url = "https://files.pythonhosted.org/packages/fd/49/b04b1f12231e6fbcf26fd5e7949f629530e11c46a6fcd91923f61b017243/numpy-2.5.5-cp315-cp315t-win_amd64.whl", hash = "sha256:410eab02c6718cb42d06ccbb8604659f3522d2ce06ae70cacd5042092659f5af", size = 12898288, upload-time = "2026-11-15T21:32:23.871Z" },
     { url = "https://files.pythonhosted.org/packages/36/7b/935a5896b0bd441c6dd6da81f39bc5ebf8d5da891b7dcff768e1e1c088b5/numpy-2.5.5-cp315-cp315t-win_arm64.whl", hash = "sha256:b6ecbc1ff292c6799067d8064a4dd35cd25ba9d1a24aa41dd635d701691a49b5", size = 10891314, upload-time = "2026-11-15T21:32:26.357Z" },
-]
-
-[[package]]
-name = "ohlcvault"
-version = "0.3.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ae/c1/c15338ec0d6bbb808bce5521a87b180e5740c7b956fe81b7b4c0d38fbaac/ohlcvault-0.3.1.tar.gz", hash = "sha256:100d93ab9e4279d39881a10136e2a25734ceed4d77135112421991e36275663e", size = 62658, upload-time = "2026-11-09T11:15:42.349Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/46/aa/412e2c065e43e4614ab88cc304ef086dd9a699068f718469fa02ef0f5187/ohlcvault-0.3.1-py3-none-any.whl", hash = "sha256:df4d25e7c4705db6f2f2f7a7b7f7130f35783e812e1d9bc597573aec243e9384", size = 39544, upload-time = "2026-11-09T11:15:40.595Z" },
-]
-
-[package.optional-dependencies]
-pandas = [
-    { name = "pandas" },
 ]
 
 [[package]]

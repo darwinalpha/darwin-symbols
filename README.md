@@ -69,7 +69,15 @@ One flat `symbols` table; one row per instrument.
 | `currency` | `CNY` / `USD` / `HKD` | `CNY` |
 | `list_date` | Reference only, nullable | `19991110` |
 | `delist_date` | Reference only, nullable | null |
-| `source` | `tickflow` / `ohlcvault` / `static` | `tickflow` |
+| `source` | `tickflow` / `nasdaq` / `static` | `tickflow` |
+
+**US classification:** tickflow labels every US instrument (including ETFs,
+warrants, units and preferred shares) as `stock`. US `type` is therefore
+overridden by the official Nasdaq Trader Symbol Directory: `ETF=Y` -> `etf`,
+`ETF=N` without derivative keywords in `Security Name` -> `stock`; test issues
+and derivative/unit/preferred/depositary instruments are excluded from these
+two classes. US rows carry `source=nasdaq`, with `list_date` preserved from
+tickflow when available.
 
 `list_date` and `delist_date` are best-effort hints. `get_symbols()` does **not**
 filter by them by default — silent filtering would introduce survivorship bias.
@@ -108,8 +116,8 @@ See [design document](docs/design.md) for the full contract and test plan.
 
 | Source | Role | License / terms |
 | --- | --- | --- |
-| [tickflow](https://github.com/tickflow-org/tickflow) | Base rows: CN/US/HK stocks and ETFs (`CN_Equity_A`, `CN_ETF`, `HK_Equity`, `US_Equity`) | SDK is MIT; free tier requires no registration. **The MIT license covers the SDK code, not API-returned data.** Data rights belong to the provider. |
-| [ohlcvault](https://pypi.org/project/ohlcvault/) | Row fill (delisted instruments) and column fill (`list_date` / `delist_date`) | Subject to its own service terms. |
+| [tickflow](https://github.com/tickflow-org/tickflow) | Base rows: CN/US/HK codes and `list_date`; US `type` is not trusted for classification | SDK is MIT; free tier requires no registration. **The MIT license covers the SDK code, not API-returned data.** Data rights belong to the provider. |
+| [Nasdaq Trader Symbol Directory](https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs) | Authoritative US classification: `nasdaqlisted.txt` + `otherlisted.txt`, `ETF` flag and `Security Name` decide `stock` / `etf` | Free, anonymous, updated each trading day, no API key; the site's terms lean personal/non-commercial. Internal use and local caching are fine; redistribution requires legal review. |
 | Project-owned constants | Domestic/international indexes, gold spots | Static codes from the maintainer's own configuration; no third-party data involved. |
 
 This library is a **technical client**, not a data licensor. It neither bundles
